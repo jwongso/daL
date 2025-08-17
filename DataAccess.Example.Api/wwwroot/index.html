@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Database Benchmark Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-100">
+    <div class="container mx-auto px-4 py-8">
+        <h1 class="text-4xl font-bold text-center mb-8 text-gray-800">
+            Database Performance Benchmark
+        </h1>
+
+        <div class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-semibold">Benchmark Controls</h2>
+                <div class="flex gap-4">
+                    <input type="number" id="recordCount" value="1000" min="100" max="10000"
+                           class="px-4 py-2 border rounded-lg" placeholder="Record Count">
+                    <button onclick="runBenchmark()" id="runBtn"
+                            class="bg-blue-500 text-white px-6 py-2 rounded-lg hover:bg-blue-600 transition">
+                        Run Benchmark
+                    </button>
+                </div>
+            </div>
+
+            <div id="status" class="text-gray-600"></div>
+            <div id="progress" class="hidden mt-4">
+                <div class="w-full bg-gray-200 rounded-full h-2.5">
+                    <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full transition-all" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h3 class="text-xl font-semibold mb-4">Operation Performance (ms)</h3>
+                <canvas id="operationChart"></canvas>
+            </div>
+
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h3 class="text-xl font-semibold mb-4">Database Comparison</h3>
+                <canvas id="databaseChart"></canvas>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg shadow-md p-6">
+            <h3 class="text-xl font-semibold mb-4">Detailed Results</h3>
+            <div class="overflow-x-auto">
+                <table class="min-w-full table-auto">
+                    <thead>
+                        <tr class="bg-gray-100">
+                            <th class="px-4 py-2 text-left">Database</th>
+                            <th class="px-4 py-2 text-left">Operation</th>
+                            <th class="px-4 py-2 text-right">Records</th>
+                            <th class="px-4 py-2 text-right">Total (ms)</th>
+                            <th class="px-4 py-2 text-right">Avg/Record (ms)</th>
+                            <th class="px-4 py-2 text-center">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultsTable">
+                        <tr>
+                            <td colspan="6" class="text-center py-4 text-gray-500">
+                                No benchmark results yet. Click "Run Benchmark" to start.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="bg-white rounded-lg shadow-md p-4">
+                <h4 class="font-semibold text-gray-700">Fastest Insert</h4>
+                <p id="fastestInsert" class="text-2xl font-bold text-green-600">-</p>
+            </div>
+            <div class="bg-white rounded-lg shadow-md p-4">
+                <h4 class="font-semibold text-gray-700">Fastest Query</h4>
+                <p id="fastestQuery" class="text-2xl font-bold text-blue-600">-</p>
+            </div>
+            <div class="bg-white rounded-lg shadow-md p-4">
+                <h4 class="font-semibold text-gray-700">Overall Winner</h4>
+                <p id="overallWinner" class="text-2xl font-bold text-purple-600">-</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let operationChart, databaseChart;
+
+        async function runBenchmark() {
+            const recordCount = document.getElementById('recordCount').value;
+            const runBtn = document.getElementById('runBtn');
+            const status = document.getElementById('status');
+            const progress = document.getElementById('progress');
+            const progressBar = document.getElementById('progressBar');
+
+            runBtn.disabled = true;
+            runBtn.textContent = 'Running...';
+            status.textContent = 'Starting benchmark...';
+            progress.classList.remove('hidden');
+
+            try {
+                const response = await fetch(`/api/benchmark/run?recordCount=${recordCount}`, {
+                    method: 'POST'
+                });
+
+                if (!response.ok) throw new Error('Benchmark failed');
+
+                const data = await response.json();
+                displayResults(data.results);
+
+                status.textContent = `Benchmark completed at ${new Date().toLocaleTimeString()}`;
+                progressBar.style.width = '100%';
+            } catch (error) {
+                status.textContent = `Error: ${error.message}`;
+                status.classList.add('text-red-600');
+            } finally {
+                runBtn.disabled = false;
+                runBtn.textContent = 'Run Benchmark';
+                setTimeout(() => progress.classList.add('hidden'), 2000);
+            }
+        }
+
+        function displayResults(results) {
+            // Update table
+            const tbody = document.getElementById('resultsTable');
+            tbody.innerHTML = results.map(r => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="px-4 py-2">${r.databaseProvider}</td>
+                    <td class="px-4 py-2">${r.operation}</td>
+                    <td class="px-4 py-2 text-right">${r.recordCount.toLocaleString()}</td>
+                    <td class="px-4 py-2 text-right">${r.elapsedMilliseconds.toLocaleString()}</td>
+                    <td class="px-4 py-2 text-right">${r.averageMillisecondsPerRecord.toFixed(3)}</td>
+                    <td class="px-4 py-2 text-center">
+                        <span class="px-2 py-1 text-xs rounded-full ${r.success ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+                            ${r.success ? 'Success' : 'Failed'}
+                        </span>
+                    </td>
+                </tr>
+            `).join('');
+
+            // Update charts
+            updateCharts(results);
+
+            // Update summary stats
+            updateSummaryStats(results);
+        }
+
+        function updateCharts(results) {
+            // Group data
+            const databases = [...new Set(results.map(r => r.databaseProvider))];
+            const operations = [...new Set(results.map(r => r.operation))];
+
+            // Operation chart data
+            const operationData = {
+                labels: operations,
+                datasets: databases.map((db, i) => ({
+                    label: db,
+                    data: operations.map(op => {
+                        const result = results.find(r => r.databaseProvider === db && r.operation === op);
+                        return result ? result.elapsedMilliseconds : 0;
+                    }),
+                    backgroundColor: `hsla(${i * 60}, 70%, 50%, 0.5)`,
+                    borderColor: `hsla(${i * 60}, 70%, 50%, 1)`,
+                    borderWidth: 1
+                }))
+            };
+
+            // Database comparison chart
+            const databaseData = {
+                labels: databases,
+                datasets: [{
+                    label: 'Total Time (ms)',
+                    data: databases.map(db => {
+                        return results
+                            .filter(r => r.databaseProvider === db)
+                            .reduce((sum, r) => sum + r.elapsedMilliseconds, 0);
+                    }),
+                    backgroundColor: databases.map((_, i) => `hsla(${i * 60}, 70%, 50%, 0.5)`),
+                    borderColor: databases.map((_, i) => `hsla(${i * 60}, 70%, 50%, 1)`),
+                    borderWidth: 1
+                }]
+            };
+
+            // Create/update charts
+            const ctx1 = document.getElementById('operationChart').getContext('2d');
+            const ctx2 = document.getElementById('databaseChart').getContext('2d');
+
+            if (operationChart) operationChart.destroy();
+            if (databaseChart) databaseChart.destroy();
+
+            operationChart = new Chart(ctx1, {
+                type: 'bar',
+                data: operationData,
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Time (ms)'
+                            }
+                        }
+                    }
+                }
+            });
+
+            databaseChart = new Chart(ctx2, {
+                type: 'bar',
+                data: databaseData,
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Total Time (ms)'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateSummaryStats(results) {
+            // Find fastest insert
+            const inserts = results.filter(r => r.operation === 'Insert' && r.success);
+            if (inserts.length > 0) {
+                const fastest = inserts.reduce((min, r) =>
+                    r.elapsedMilliseconds < min.elapsedMilliseconds ? r : min
+                );
+                document.getElementById('fastestInsert').textContent =
+                    `${fastest.databaseProvider} (${fastest.elapsedMilliseconds}ms)`;
+            }
+
+            // Find fastest query
+            const queries = results.filter(r => r.operation === 'Query' && r.success);
+            if (queries.length > 0) {
+                const fastest = queries.reduce((min, r) =>
+                    r.elapsedMilliseconds < min.elapsedMilliseconds ? r : min
+                );
+                document.getElementById('fastestQuery').textContent =
+                    `${fastest.databaseProvider} (${fastest.elapsedMilliseconds}ms)`;
+            }
+
+            // Find overall winner
+            const databases = [...new Set(results.map(r => r.databaseProvider))];
+            const totals = databases.map(db => ({
+                db,
+                total: results
+                    .filter(r => r.databaseProvider === db && r.success)
+                    .reduce((sum, r) => sum + r.elapsedMilliseconds, 0)
+            }));
+
+            if (totals.length > 0) {
+                const winner = totals.reduce((min, t) => t.total < min.total ? t : min);
+                document.getElementById('overallWinner').textContent =
+                    `${winner.db} (${winner.total}ms total)`;
+            }
+        }
+    </script>
+</body>
+</html>
